@@ -1,0 +1,24 @@
+# Secrets - never upload your API key
+.env
+*.env
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Generated data (big, rebuilt automatically)
+cache/
+uploads/
+*.db
+
+# Datasets and evaluation outputs (too large for GitHub)
+datasets/
+evaluation*/
+*.zip
+
+# Editor / OS
+.vscode/
+Thumbs.db
+.DS_Store
