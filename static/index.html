@@ -1,0 +1,1786 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Hazard-Aware Route Map</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    :root {
+      --bg: #070b14;
+      --panel: rgba(15, 22, 38, 0.92);
+      --field: #121a2c;
+      --field-hover: #18223a;
+      --line: rgba(148, 163, 184, 0.14);
+      --line-strong: rgba(148, 163, 184, 0.28);
+      --text: #e8eef8;
+      --muted: #8b98ad;
+      --faint: #5d6a80;
+      --accent: #38bdf8;
+      --accent-2: #6366f1;
+      --start: #22c55e;
+      --dest: #f43f5e;
+      --warn: #f59e0b;
+      --radius: 10px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      background: var(--bg);
+      color: var(--text);
+      font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+      font-size: 13px;
+    }
+
+    /* ---------- top bar ---------- */
+    .topbar {
+      position: relative;
+      z-index: 1000;
+      display: flex;
+      align-items: stretch;
+      gap: 10px;
+      flex-wrap: wrap;
+      padding: 10px 14px;
+      background:
+        radial-gradient(1200px 120px at 0% 0%, rgba(56, 189, 248, 0.10), transparent 60%),
+        radial-gradient(900px 120px at 100% 0%, rgba(99, 102, 241, 0.10), transparent 60%),
+        linear-gradient(180deg, #0e1526 0%, #0a101d 100%);
+      border-bottom: 1px solid var(--line);
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 0 6px 0 2px;
+      margin-right: 4px;
+    }
+    .brand-logo {
+      width: 36px; height: 36px;
+      border-radius: 10px;
+      display: grid; place-items: center;
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      box-shadow: 0 6px 18px rgba(56, 189, 248, 0.35), inset 0 1px 0 rgba(255,255,255,0.25);
+    }
+    .brand-logo svg { width: 20px; height: 20px; color: #fff; }
+    .brand-text { line-height: 1.15; }
+    .brand-title { font-weight: 700; font-size: 15px; letter-spacing: 0.2px; }
+    .brand-sub { font-size: 11px; color: var(--muted); }
+
+    .card {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 8px;
+      border-radius: 12px;
+      background: var(--panel);
+      border: 1px solid var(--line);
+      box-shadow: inset 0 1px 0 rgba(255,255,255,0.03);
+    }
+    .card-label {
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.9px;
+      text-transform: uppercase;
+      color: var(--faint);
+      padding: 0 4px 0 2px;
+    }
+
+    /* search fields with a coloured pin */
+    .field {
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+    .field .pin {
+      position: absolute;
+      left: 11px;
+      width: 9px; height: 9px;
+      border-radius: 50%;
+      box-shadow: 0 0 0 3px rgba(255,255,255,0.06);
+    }
+    .pin.start { background: var(--start); box-shadow: 0 0 10px rgba(34,197,94,0.7); }
+    .pin.dest  { background: var(--dest);  box-shadow: 0 0 10px rgba(244,63,94,0.7); }
+
+    input, select {
+      height: 36px;
+      border-radius: var(--radius);
+      border: 1px solid var(--line);
+      background: var(--field);
+      color: var(--text);
+      font: inherit;
+      outline: none;
+      transition: border-color .15s, background-color .15s, box-shadow .15s;
+    }
+    input::placeholder { color: var(--faint); }
+    input:hover { background: var(--field-hover); border-color: var(--line-strong); }
+    input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(56,189,248,0.18); }
+
+    input.search { width: 190px; padding: 0 10px 0 28px; }
+    input.coord {
+      width: 92px;
+      padding: 0 8px;
+      font-variant-numeric: tabular-nums;
+      font-size: 12px;
+      color: #cbd5e1;
+    }
+
+    .coord-pair { display: flex; align-items: center; gap: 4px; }
+    .coord-tag {
+      font-size: 10px; font-weight: 700; letter-spacing: .6px;
+      padding: 3px 6px; border-radius: 6px;
+    }
+    .coord-tag.start { color: #86efac; background: rgba(34,197,94,0.12); }
+    .coord-tag.dest  { color: #fda4af; background: rgba(244,63,94,0.12); }
+    .divider { width: 1px; align-self: stretch; background: var(--line); margin: 2px 2px; }
+
+    /* buttons */
+    button {
+      height: 36px;
+      padding: 0 12px;
+      border-radius: var(--radius);
+      border: 1px solid var(--line-strong);
+      background: #172036;
+      color: #dbe5f3;
+      font: inherit;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      white-space: nowrap;
+      transition: transform .12s, background-color .15s, border-color .15s, box-shadow .15s, opacity .15s;
+    }
+    button svg { width: 15px; height: 15px; flex: none; }
+    button:hover:not(:disabled) { background: #1e2a45; border-color: rgba(125, 211, 252, 0.45); transform: translateY(-1px); }
+    button:active:not(:disabled) { transform: translateY(0); }
+    button:disabled { opacity: .6; cursor: not-allowed; }
+
+    .icon-btn { width: 36px; padding: 0; justify-content: center; }
+
+    .btn-pick.active {
+      background: linear-gradient(135deg, #059669, #10b981);
+      border-color: #34d399;
+      color: #fff;
+      box-shadow: 0 0 0 3px rgba(16,185,129,0.18), 0 6px 18px rgba(16,185,129,0.35);
+    }
+    .btn-pick.active.dest-mode {
+      background: linear-gradient(135deg, #e11d48, #f43f5e);
+      border-color: #fb7185;
+      box-shadow: 0 0 0 3px rgba(244,63,94,0.18), 0 6px 18px rgba(244,63,94,0.35);
+    }
+
+    /* segmented controls */
+    .segmented {
+      display: inline-flex;
+      padding: 3px;
+      border-radius: 10px;
+      background: #0b1222;
+      border: 1px solid var(--line);
+      gap: 2px;
+    }
+    .segmented button {
+      height: 28px;
+      padding: 0 10px;
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      border-radius: 7px;
+      font-size: 12px;
+    }
+    .segmented button:hover:not(:disabled) { background: rgba(148,163,184,0.08); color: var(--text); transform: none; }
+    .segmented button.on {
+      background: linear-gradient(135deg, rgba(56,189,248,0.22), rgba(99,102,241,0.22));
+      color: #fff;
+      box-shadow: inset 0 0 0 1px rgba(125,211,252,0.35);
+    }
+
+    /* confidence slider */
+    .conf-wrap { display: flex; align-items: center; gap: 8px; padding: 0 4px; }
+    .conf-wrap .lbl { font-size: 11px; color: var(--muted); }
+    input[type="range"] {
+      -webkit-appearance: none; appearance: none;
+      width: 96px; height: 6px; padding: 0;
+      border: 0; border-radius: 999px;
+      background: linear-gradient(90deg, var(--accent) 0%, var(--accent-2) var(--fill, 50%), #1f2a40 var(--fill, 50%));
+      box-shadow: none;
+    }
+    input[type="range"]:hover, input[type="range"]:focus { box-shadow: none; }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none; width: 16px; height: 16px; border-radius: 50%;
+      background: #fff; border: 3px solid var(--accent); cursor: pointer;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.4);
+    }
+    input[type="range"]::-moz-range-thumb {
+      width: 12px; height: 12px; border-radius: 50%;
+      background: #fff; border: 3px solid var(--accent); cursor: pointer;
+    }
+    .conf-val {
+      min-width: 38px; text-align: center;
+      font-variant-numeric: tabular-nums; font-weight: 700; font-size: 12px;
+      padding: 4px 6px; border-radius: 6px;
+      color: #bae6fd; background: rgba(56,189,248,0.12);
+    }
+
+    /* primary CTA */
+    .btn-primary {
+      height: 40px;
+      padding: 0 18px;
+      align-self: center;
+      border: 0;
+      color: #fff;
+      font-size: 14px;
+      background: linear-gradient(135deg, #0ea5e9 0%, #6366f1 100%);
+      box-shadow: 0 8px 22px rgba(79, 70, 229, 0.45), inset 0 1px 0 rgba(255,255,255,0.25);
+    }
+    .btn-primary:hover:not(:disabled) {
+      background: linear-gradient(135deg, #38bdf8 0%, #818cf8 100%);
+      box-shadow: 0 10px 26px rgba(99, 102, 241, 0.55), inset 0 1px 0 rgba(255,255,255,0.3);
+    }
+    .spinner {
+      width: 15px; height: 15px; border-radius: 50%;
+      border: 2px solid rgba(255,255,255,0.35); border-top-color: #fff;
+      animation: spin .7s linear infinite; display: none;
+    }
+    .btn-primary.loading .spinner { display: inline-block; }
+    .btn-primary.loading .go-icon { display: none; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* status pill */
+    #status {
+      margin-left: auto;
+      align-self: center;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      max-width: 520px;
+      padding: 7px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      color: #cbd5e1;
+      background: rgba(15, 23, 42, 0.8);
+      border: 1px solid var(--line);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    #status .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); flex: none; }
+    #status.info .dot  { background: var(--accent); box-shadow: 0 0 8px var(--accent); }
+    #status.busy .dot  { background: var(--warn); box-shadow: 0 0 8px var(--warn); animation: pulse 1s ease-in-out infinite; }
+    #status.ok .dot    { background: var(--start); box-shadow: 0 0 8px var(--start); }
+    #status.error      { color: #fecdd3; border-color: rgba(244,63,94,0.35); background: rgba(76, 5, 25, 0.55); }
+    #status.error .dot { background: var(--dest); box-shadow: 0 0 8px var(--dest); }
+    #status .txt { overflow: hidden; text-overflow: ellipsis; }
+    @keyframes pulse { 50% { opacity: .35; } }
+
+    /* ---------- map + overlays ---------- */
+    .map-wrap { position: relative; flex: 1; }
+    #map { position: absolute; inset: 0; }
+
+    .overlay {
+      position: absolute;
+      z-index: 900;
+      background: rgba(10, 16, 29, 0.9);
+      backdrop-filter: blur(8px);
+      border: 1px solid var(--line-strong);
+      border-radius: 14px;
+      box-shadow: 0 14px 40px rgba(0,0,0,0.45);
+      color: var(--text);
+    }
+
+    .result-card {
+      left: 14px; bottom: 26px;
+      width: 290px;
+      padding: 14px;
+      display: none;
+    }
+    .result-card.show { display: block; animation: rise .25s ease-out; }
+    @keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+    .result-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+    .result-head h3 { font-size: 13px; font-weight: 700; letter-spacing: .2px; }
+    .sev {
+      font-size: 10px; font-weight: 800; letter-spacing: .8px; text-transform: uppercase;
+      padding: 3px 8px; border-radius: 999px;
+    }
+    .sev.high     { color: #fecdd3; background: rgba(244,63,94,0.18); }
+    .sev.moderate { color: #fde68a; background: rgba(245,158,11,0.18); }
+    .sev.clear, .sev.none { color: #bbf7d0; background: rgba(34,197,94,0.18); }
+
+    .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .stat { padding: 9px 10px; border-radius: 10px; background: #0f1729; border: 1px solid var(--line); }
+    .stat .k { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: .6px; }
+    .stat .v { font-size: 17px; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
+    .stat .v small { font-size: 11px; color: var(--muted); font-weight: 600; margin-left: 2px; }
+    .stat.safe .v { color: #86efac; }
+    .stat.base .v { color: #fca5a5; }
+
+    .legend {
+      right: 14px; bottom: 26px;
+      padding: 10px 12px;
+      font-size: 12px;
+      display: grid; gap: 6px;
+    }
+    .legend-row { display: flex; align-items: center; gap: 8px; color: #cbd5e1; }
+    .swatch { width: 26px; height: 0; border-top: 4px solid; border-radius: 2px; }
+    .swatch.safe { border-color: #4ade80; }
+    .swatch.base { border-color: #f87171; border-top-style: dashed; }
+    .swatch.rail { border-color: #a78bfa; }
+    .swatch.walk { border-color: #94a3b8; border-top-style: dotted; }
+    .swatch.zone { width: 14px; height: 14px; border: 2px solid #ef4444; background: rgba(249,115,22,0.35); border-radius: 50%; }
+
+    /* upload + pothole markers (Step 4) */
+    .btn-upload {
+      align-self: center;
+      background: linear-gradient(135deg, rgba(249,115,22,0.22), rgba(239,68,68,0.22));
+      border-color: rgba(251,146,60,0.45);
+      color: #fed7aa;
+    }
+    .btn-upload:hover:not(:disabled) { background: linear-gradient(135deg, rgba(249,115,22,0.35), rgba(239,68,68,0.35)); border-color: #fb923c; }
+    .btn-upload.waiting { background: linear-gradient(135deg, #ea580c, #f97316); color: #fff; border-color: #fdba74; box-shadow: 0 0 0 3px rgba(249,115,22,0.2); }
+    .btn-report {
+      align-self: center;
+      background: linear-gradient(135deg, #dc2626, #f97316);
+      border: 0; color: #fff;
+      box-shadow: 0 6px 18px rgba(220, 38, 38, 0.4);
+    }
+    .btn-report:hover:not(:disabled) { background: linear-gradient(135deg, #ef4444, #fb923c); }
+
+    @media (max-width: 760px) {
+      .topbar { gap: 8px; padding: 8px; }
+      .brand-sub, .coord-card, .legend, .card-label { display: none !important; }
+      .card { flex-wrap: wrap; width: 100%; }
+      input.search { width: calc(100vw - 150px); }
+      .segmented button { padding: 0 7px; }
+      .btn-primary, .btn-report, .btn-upload { flex: 1; justify-content: center; }
+      #status { max-width: 100%; width: 100%; margin-left: 0; }
+      .result-card { left: 8px; right: 8px; width: auto; bottom: 22px; }
+    }
+    /* live avatar */
+    .avatar-wrap { position: relative; width: 44px; height: 44px; }
+    .avatar-pulse {
+      position: absolute; inset: 0; border-radius: 50%;
+      background: rgba(59,130,246,0.35);
+      animation: avatarPulse 1.8s ease-out infinite;
+    }
+    .avatar {
+      position: absolute; inset: 6px; border-radius: 50%;
+      display: grid; place-items: center;
+      background: linear-gradient(135deg, #2563eb, #6366f1);
+      border: 3px solid #fff;
+      box-shadow: 0 4px 14px rgba(0,0,0,0.45);
+      color: #fff;
+    }
+    .avatar svg { width: 17px; height: 17px; }
+    .avatar.warn { background: linear-gradient(135deg, #dc2626, #f97316); }
+    .avatar-arrow {
+      position: absolute; left: 50%; top: -7px; width: 0; height: 0;
+      margin-left: -6px;
+      border-left: 6px solid transparent; border-right: 6px solid transparent;
+      border-bottom: 10px solid #2563eb;
+      transform-origin: 6px 29px;
+      filter: drop-shadow(0 1px 1px rgba(0,0,0,.4));
+    }
+    @keyframes avatarPulse { 0% { transform: scale(.6); opacity: .9; } 100% { transform: scale(1.6); opacity: 0; } }
+
+    .map-btn {
+      position: absolute; z-index: 900; right: 14px; top: 14px;
+      height: 40px; padding: 0 14px;
+      background: rgba(10,16,29,0.92); border: 1px solid var(--line-strong);
+      border-radius: 12px; color: #e2e8f0; box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+    }
+    .map-btn.on {
+      background: linear-gradient(135deg, #2563eb, #6366f1); border-color: #93c5fd; color: #fff;
+      box-shadow: 0 0 0 3px rgba(59,130,246,0.25), 0 8px 24px rgba(37,99,235,0.45);
+    }
+    .alert-toast {
+      position: absolute; z-index: 950; left: 50%; top: 66px; transform: translateX(-50%);
+      padding: 10px 16px; border-radius: 12px; font-weight: 700; font-size: 14px;
+      background: linear-gradient(135deg, #b91c1c, #ea580c); color: #fff;
+      box-shadow: 0 10px 30px rgba(220,38,38,0.5);
+      display: none; white-space: nowrap;
+    }
+    .alert-toast.show { display: block; animation: rise .25s ease-out; }
+
+    /* navigation mode (like Google Maps) */
+    .btn-go {
+      align-self: center;
+      background: linear-gradient(135deg, #059669, #10b981);
+      border: 0; color: #fff;
+      box-shadow: 0 6px 18px rgba(16, 185, 129, 0.4);
+    }
+    .btn-go:hover:not(:disabled) { background: linear-gradient(135deg, #10b981, #34d399); }
+    body.nav .topbar, body.nav .result-card, body.nav .legend { display: none !important; }
+    .nav-panel {
+      position: absolute; z-index: 960; left: 10px; right: 10px; top: 10px;
+      max-width: 520px; margin: 0 auto;
+      padding: 12px 14px; border-radius: 16px;
+      background: rgba(6, 78, 59, 0.96); border: 1px solid rgba(52, 211, 153, 0.5);
+      box-shadow: 0 14px 40px rgba(0,0,0,0.5); color: #ecfdf5;
+      display: none;
+    }
+    body.nav .nav-panel { display: block; animation: rise .25s ease-out; }
+    body.nav .map-btn { top: auto; bottom: 30px; }
+    body.nav .leaflet-top.leaflet-left { top: 150px; }
+    body.nav .alert-toast { top: 150px; }
+    .nav-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .nav-dest { font-size: 13px; color: #a7f3d0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .nav-dest b { color: #fff; }
+    .nav-top button { height: 30px; padding: 0 10px; background: rgba(0,0,0,0.25); border-color: rgba(255,255,255,0.25); color: #fff; font-size: 12px; }
+    .nav-big { display: flex; align-items: baseline; gap: 14px; margin: 6px 0 4px; }
+    .nav-big #navRemain { font-size: 30px; font-weight: 800; font-variant-numeric: tabular-nums; }
+    .nav-big #navTime { font-size: 18px; font-weight: 700; color: #6ee7b7; }
+    .nav-sub { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; color: #d1fae5; }
+    .nav-sub .warn { color: #fed7aa; font-weight: 700; }
+    .nav-panel.arrived { background: rgba(30, 64, 175, 0.96); border-color: #93c5fd; }
+    .recentre {
+      position: absolute; z-index: 905; left: 14px; bottom: 30px; display: none;
+      height: 40px; padding: 0 14px; border-radius: 12px;
+      background: rgba(10,16,29,0.92); border: 1px solid var(--line-strong); color: #e2e8f0;
+    }
+    body.nav .recentre.show { display: inline-flex; }
+
+    /* dashcam mode */
+    .btn-dash {
+      align-self: center;
+      background: linear-gradient(135deg, #7c3aed, #a855f7);
+      border: 0; color: #fff;
+      box-shadow: 0 6px 18px rgba(124, 58, 237, 0.4);
+    }
+    .btn-dash:hover:not(:disabled) { background: linear-gradient(135deg, #8b5cf6, #c084fc); }
+    .dashcam { position: fixed; inset: 0; z-index: 3000; background: #000; display: none; }
+    .dashcam.open { display: block; }
+    .dashcam video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
+    .dashcam video.night { filter: brightness(1.8) contrast(1.35) saturate(0.7); }
+    .dashcam canvas.boxes { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+    .dash-hud {
+      position: absolute; left: 10px; right: 10px; top: 10px;
+      display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between;
+    }
+    .dash-pill {
+      padding: 7px 11px; border-radius: 999px; font-size: 12px; font-weight: 700;
+      background: rgba(0,0,0,0.6); color: #e2e8f0; border: 1px solid rgba(255,255,255,0.18);
+    }
+    .dash-pill.rec::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #ef4444; margin-right: 6px; animation: pulse 1s infinite; }
+    .dash-pill.moon { color: #c4b5fd; }
+    .dash-controls {
+      position: absolute; left: 10px; right: 10px; bottom: 14px;
+      display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; align-items: center;
+    }
+    .dash-controls .segmented { background: rgba(0,0,0,0.6); }
+    .dash-controls select { height: 34px; background: rgba(0,0,0,0.6); }
+    .dash-exit { background: #7f1d1d; border-color: #b91c1c; color: #fff; }
+    .dash-alert {
+      position: absolute; left: 50%; top: 38%; transform: translate(-50%, -50%);
+      padding: 16px 26px; border-radius: 18px; font-size: 26px; font-weight: 900; letter-spacing: .5px;
+      background: rgba(220, 38, 38, 0.92); color: #fff; border: 3px solid #fff;
+      box-shadow: 0 0 40px rgba(239,68,68,0.8); display: none; text-align: center; white-space: nowrap;
+    }
+    .dash-alert.show { display: block; animation: rise .2s ease-out; }
+    .dash-alert small { display: block; font-size: 14px; font-weight: 600; margin-top: 4px; }
+
+    .pothole-pop { width: 220px; font-family: inherit; }
+    .pothole-pop img { width: 100%; border-radius: 8px; margin: 6px 0; display: block; }
+    .pothole-pop .row { display: flex; justify-content: space-between; font-size: 12px; margin: 2px 0; }
+    .pothole-pop button {
+      height: 28px; margin-top: 6px; width: 100%; justify-content: center;
+      background: #7f1d1d; border-color: #b91c1c; color: #fee2e2; font-size: 12px;
+    }
+    .leaflet-popup-content-wrapper, .leaflet-popup-tip { background: #0f172a; color: #e2e8f0; }
+    .leaflet-popup-content-wrapper { border: 1px solid rgba(148,163,184,0.25); }
+    .swatch.saved { width: 14px; height: 14px; border: 2px solid #fff; background: #ef4444; border-radius: 50%; }
+
+    .leaflet-control-zoom a { background: #111a2d !important; color: #e2e8f0 !important; border-color: var(--line) !important; }
+    .leaflet-control-zoom a:hover { background: #1b2741 !important; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-logo">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6l8-4z"/><path d="M8.5 12.5l2.5 2.5 4.5-5"/>
+        </svg>
+      </div>
+      <div class="brand-text">
+        <div class="brand-title">Hazard Route</div>
+        <div class="brand-sub">Pothole-aware navigation</div>
+      </div>
+    </div>
+
+    <!-- where -->
+    <div class="card">
+      <span class="card-label">Route</span>
+      <div class="field">
+        <span class="pin start"></span>
+        <input id="start_query" class="search" type="text" placeholder="Start (e.g. Birati)"
+               onkeydown="if(event.key==='Enter')searchPlace('start')" />
+      </div>
+      <button class="icon-btn" title="Find start" onclick="searchPlace('start')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+      </button>
+      <button class="icon-btn" title="Use my current location as start" onclick="useMyLocation()">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="8"/><path d="M12 1v3M12 20v3M1 12h3M20 12h3"/></svg>
+      </button>
+      <button class="icon-btn" title="Swap start and destination" onclick="swapPoints()">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4v16M7 4L3 8M7 4l4 4M17 20V4M17 20l-4-4M17 20l4-4"/></svg>
+      </button>
+      <div class="field">
+        <span class="pin dest"></span>
+        <input id="end_query" class="search" type="text" placeholder="Destination (e.g. Salt Lake)"
+               onkeydown="if(event.key==='Enter')searchPlace('end')" />
+      </div>
+      <button class="icon-btn" title="Find destination" onclick="searchPlace('end')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+      </button>
+      <button id="pickBtn" class="btn-pick" onclick="togglePickMode()">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>
+        <span id="pickLabel">Pick on map</span>
+      </button>
+    </div>
+
+    <!-- coordinates -->
+    <div class="card coord-card">
+      <div class="coord-pair">
+        <span class="coord-tag start">A</span>
+        <input id="start_lat" class="coord" type="number" step="0.0001" value="22.7010" title="Start latitude" />
+        <input id="start_lon" class="coord" type="number" step="0.0001" value="88.4250" title="Start longitude" />
+      </div>
+      <span class="divider"></span>
+      <div class="coord-pair">
+        <span class="coord-tag dest">B</span>
+        <input id="end_lat" class="coord" type="number" step="0.0001" value="22.5800" title="Destination latitude" />
+        <input id="end_lon" class="coord" type="number" step="0.0001" value="88.4760" title="Destination longitude" />
+      </div>
+    </div>
+
+    <!-- options -->
+    <div class="card">
+      <div class="segmented" data-target="travel_mode">
+        <button class="on" data-value="drive">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 17h14M6 17v2M18 17v2M4 13l2-6h12l2 6v4H4z"/><circle cx="8" cy="14.5" r="1"/><circle cx="16" cy="14.5" r="1"/></svg>Drive
+        </button>
+        <button data-value="walk">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="13" cy="4" r="2"/><path d="M10 21l2-6-3-3 1-4 4 3 3 1M9 8l-3 2v4"/></svg>Walk
+        </button>
+        <button data-value="bike">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="5.5" cy="16.5" r="3.5"/><circle cx="18.5" cy="16.5" r="3.5"/><path d="M5.5 16.5L9 9h6l3.5 7.5M9 9l3 7.5h-6.5M14 5h2.5l-1.5 4"/></svg>Bike
+        </button>
+        <button data-value="train">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3" width="14" height="13" rx="3"/><path d="M5 10h14M9 20l-2 2M15 20l2 2M8 16l-1 4h10l-1-4"/><circle cx="9" cy="13" r=".8"/><circle cx="15" cy="13" r=".8"/></svg>Train
+        </button>
+      </div>
+      <input type="hidden" id="travel_mode" value="drive" />
+
+      <div class="segmented" data-target="time_of_day">
+        <button class="on" data-value="morning">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>Morning
+        </button>
+        <button data-value="night">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg>Night
+        </button>
+      </div>
+      <input type="hidden" id="time_of_day" value="morning" />
+
+      <div class="conf-wrap" title="Minimum detection confidence">
+        <span class="lbl">Confidence</span>
+        <input id="conf" type="range" min="0.1" max="0.95" step="0.05" value="0.5" />
+        <span id="confVal" class="conf-val">0.50</span>
+      </div>
+    </div>
+
+    <button id="planBtn" class="btn-primary" onclick="runRoute()">
+      <span class="spinner"></span>
+      <svg class="go-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l18-8-8 18-2-8-8-2z"/></svg>
+      Plan Route
+    </button>
+
+    <button id="goBtn" class="btn-go" onclick="startNavigation()" title="Navigate from where you are now to the destination">
+      <svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15l12-7.5z"/></svg>
+      Start
+    </button>
+
+    <button id="dashBtn" class="btn-dash" onclick="openDashcam()" title="Use the phone as a dashcam that spots potholes while you drive">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="14" height="12" rx="2"/><path d="M16 10l6-3v10l-6-3z"/></svg>
+      Dashcam
+    </button>
+
+    <button id="reportBtn" class="btn-report" onclick="reportPotholeHere()" title="Take a photo now; it is saved at your current location">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z"/><path d="M12 6.5v4M12 13h.01"/></svg>
+      Report pothole here
+    </button>
+    <input id="cameraInput" type="file" accept="image/*" capture="environment" hidden />
+
+    <button id="uploadBtn" class="btn-upload" onclick="document.getElementById('photoInput').click()" title="Upload a road photo to add its potholes to the map">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h3l2-3h6l2 3h3v12H4z"/><circle cx="12" cy="13" r="3.5"/></svg>
+      <span id="uploadLabel">Add road photo</span>
+    </button>
+    <input id="photoInput" type="file" accept="image/*" multiple hidden />
+
+    <span id="status" class="info"><span class="dot"></span><span class="txt">Ready</span></span>
+  </header>
+
+  <div class="map-wrap">
+    <div id="map"></div>
+
+    <button id="liveBtn" class="map-btn" onclick="toggleLive()" title="Show me moving on the map">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="8"/><path d="M12 1v3M12 20v3M1 12h3M20 12h3"/></svg>
+      <span id="liveLabel">Live: OFF</span>
+    </button>
+    <div id="alertToast" class="alert-toast"></div>
+
+    <div id="navPanel" class="nav-panel">
+      <div class="nav-top">
+        <div class="nav-dest">To <b id="navDest">destination</b></div>
+        <button onclick="exitNav()">✕ Exit</button>
+      </div>
+      <div class="nav-big"><span id="navRemain">–</span><span id="navTime">–</span></div>
+      <div class="nav-sub"><span id="navEta">Arrive –</span><span id="navPothole">No potholes ahead</span></div>
+    </div>
+    <button id="recentreBtn" class="recentre" onclick="recentre()">◎ Re-centre</button>
+
+    <div id="resultCard" class="overlay result-card">
+      <div class="result-head">
+        <h3>Route summary</h3>
+        <span id="sevBadge" class="sev none">—</span>
+      </div>
+      <div class="stats">
+        <div class="stat safe"><div class="k" id="kSafe">Safe route</div><div class="v" id="rSafe">–</div></div>
+        <div class="stat"><div class="k">Est. time</div><div class="v" id="rTime">–</div></div>
+        <div class="stat base"><div class="k" id="kBase">Shortest</div><div class="v" id="rBase">–</div></div>
+        <div class="stat"><div class="k" id="kPen">Potholes avoided</div><div class="v" id="rPen">–</div></div>
+      </div>
+    </div>
+
+    <div class="overlay legend">
+      <div class="legend-row"><span class="swatch safe"></span>Hazard-aware route</div>
+      <div class="legend-row"><span class="swatch base"></span>Shortest route</div>
+      <div class="legend-row"><span class="swatch zone"></span>Pothole near route</div>
+      <div class="legend-row"><span class="swatch saved"></span><span>Saved potholes (<span id="savedCount">0</span>)</span></div>
+      <div class="legend-row" id="legendRail" style="display:none"><span class="swatch rail"></span>Train (rail line)</div>
+      <div class="legend-row" id="legendWalk" style="display:none"><span class="swatch walk"></span>Walk to / from rail</div>
+    </div>
+  </div>
+
+  <div id="dashcam" class="dashcam">
+    <video id="dashVideo" autoplay playsinline muted></video>
+    <canvas id="dashBoxes" class="boxes"></canvas>
+    <div class="dash-hud">
+      <span class="dash-pill rec" id="dashState">Watching the road</span>
+      <span class="dash-pill" id="dashStats">0 checked · 0 found · 0 saved</span>
+      <span class="dash-pill moon" id="dashNight" style="display:none">🌙 Night view</span>
+      <span class="dash-pill" id="dashGps">GPS: waiting…</span>
+    </div>
+    <div id="dashAlert" class="dash-alert"></div>
+    <div class="dash-controls">
+      <div class="segmented" id="dashNightSeg">
+        <button data-night="auto" class="on">🌗 Auto</button>
+        <button data-night="on">🌙 Night</button>
+        <button data-night="off">☀ Day</button>
+      </div>
+      <select id="dashEvery" title="How often a picture is checked (each check uses Roboflow credits)">
+        <option value="1000">Check every 1 s</option>
+        <option value="2000" selected>Check every 2 s</option>
+        <option value="3000">Check every 3 s</option>
+        <option value="5000">Check every 5 s</option>
+      </select>
+      <button class="dash-exit" onclick="closeDashcam()">✕ Stop</button>
+    </div>
+    <canvas id="dashGrab" hidden></canvas>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+    const map = L.map("map", { zoomControl: true }).setView([22.64, 88.43], 12);
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      attribution: "&copy; OpenStreetMap contributors"
+    }).addTo(map);
+
+    const routeLayer = L.layerGroup().addTo(map);
+    const pointLayer = L.layerGroup().addTo(map);
+    let pickMode = false;
+    let nextClickIsStart = true;
+
+    // ---------- small UI helpers ----------
+    function setStatus(text, kind = "info") {
+      const el = document.getElementById("status");
+      el.className = kind;
+      el.querySelector(".txt").textContent = text;
+      el.title = text;
+    }
+
+    function pinIcon(color) {
+      return L.divIcon({
+        className: "",
+        html: `<div style="width:16px;height:16px;border-radius:50%;background:${color};border:3px solid #fff;box-shadow:0 0 0 3px ${color}55,0 3px 10px rgba(0,0,0,.5)"></div>`,
+        iconSize: [16, 16],
+        iconAnchor: [8, 8]
+      });
+    }
+
+    function drawPoints() {
+      pointLayer.clearLayers();
+      const sLat = parseFloat(document.getElementById("start_lat").value);
+      const sLon = parseFloat(document.getElementById("start_lon").value);
+      const eLat = parseFloat(document.getElementById("end_lat").value);
+      const eLon = parseFloat(document.getElementById("end_lon").value);
+      if (isFinite(sLat) && isFinite(sLon)) L.marker([sLat, sLon], { icon: pinIcon("#22c55e") }).addTo(pointLayer).bindTooltip("Start");
+      if (isFinite(eLat) && isFinite(eLon)) L.marker([eLat, eLon], { icon: pinIcon("#f43f5e") }).addTo(pointLayer).bindTooltip("Destination");
+    }
+
+    // segmented controls write their value into the hidden input with the same id the API code reads
+    document.querySelectorAll(".segmented[data-target]").forEach(group => {
+      const target = document.getElementById(group.dataset.target);
+      group.querySelectorAll("button").forEach(btn => {
+        btn.addEventListener("click", () => {
+          group.querySelectorAll("button").forEach(b => b.classList.remove("on"));
+          btn.classList.add("on");
+          target.value = btn.dataset.value;
+        });
+      });
+    });
+
+    // confidence slider
+    const confEl = document.getElementById("conf");
+    function updateConf() {
+      const v = parseFloat(confEl.value);
+      document.getElementById("confVal").textContent = v.toFixed(2);
+      const pct = ((v - parseFloat(confEl.min)) / (parseFloat(confEl.max) - parseFloat(confEl.min))) * 100;
+      confEl.style.setProperty("--fill", pct + "%");
+    }
+    confEl.addEventListener("input", updateConf);
+    updateConf();
+
+    ["start_lat", "start_lon", "end_lat", "end_lon"].forEach(id =>
+      document.getElementById(id).addEventListener("change", drawPoints));
+    drawPoints();
+
+    function swapPoints() {
+      const swap = (a, b) => {
+        const x = document.getElementById(a), y = document.getElementById(b);
+        [x.value, y.value] = [y.value, x.value];
+      };
+      swap("start_lat", "end_lat");
+      swap("start_lon", "end_lon");
+      swap("start_query", "end_query");
+      [searched.start, searched.end] = [searched.end, searched.start];
+      drawPoints();
+      setStatus("Start and destination swapped.", "info");
+    }
+
+    // ---------- saved potholes on the map (Step 4) ----------
+    const potholeLayer = L.layerGroup().addTo(map);
+    let savedPotholes = [];
+    let pendingPhotos = [];          // photos without GPS, waiting for a map click
+
+    function confColor(c) {
+      if (c >= 0.75) return "#ef4444";   // very sure
+      if (c >= 0.5)  return "#f97316";
+      return "#facc15";                  // unsure
+    }
+
+    async function loadPotholes() {
+      const conf = parseFloat(document.getElementById("conf").value || "0.5");
+      try {
+        const res = await fetch(`/api/potholes?conf=${conf}`);
+        const data = await res.json();
+        potholeLayer.clearLayers();
+        if (!data.ok) return;
+        savedPotholes = data.potholes;
+
+        // one marker per photo (a photo can contain several potholes at the same spot)
+        const groups = {};
+        data.potholes.forEach(p => {
+          const key = `${p.image}|${p.lat}|${p.lon}`;
+          (groups[key] = groups[key] || []).push(p);
+        });
+
+        Object.values(groups).forEach(items => {
+          const best = Math.max(...items.map(p => p.confidence));
+          const first = items[0];
+          const marker = L.circleMarker([first.lat, first.lon], {
+            radius: 6 + Math.min(items.length, 5) * 2,
+            color: "#ffffff", weight: 2,
+            fillColor: confColor(best), fillOpacity: 0.95
+          }).addTo(potholeLayer);
+
+          const kinds = items.map(p => p.class_name || p.category).filter(Boolean);
+          const kindText = [...new Set(kinds)].join(", ") || "pothole";
+          const ids = items.map(p => p.id).join(",");
+          marker.bindPopup(`
+            <div class="pothole-pop">
+              <b>${items.length} hazard${items.length > 1 ? "s" : ""} here</b>
+              ${first.image ? `<img src="/uploads/${first.image}" alt="road photo" />` : ""}
+              <div class="row"><span>Type</span><b>${kindText}</b></div>
+              <div class="row"><span>Best confidence</span><b>${Math.round(best * 100)}%</b></div>
+              <div class="row"><span>Added</span><span>${(first.created_at || "").replace("T", " ")}</span></div>
+              <button onclick="removePotholes('${ids}')">Mark as repaired / remove</button>
+            </div>`);
+        });
+
+        document.getElementById("savedCount").textContent = data.count;
+      } catch (err) {
+        console.warn("Could not load potholes", err);
+      }
+    }
+
+    async function removePotholes(ids) {
+      if (!confirm("Remove this pothole from the map?")) return;
+      for (const id of ids.split(",")) {
+        await fetch(`/api/potholes/${id}`, { method: "DELETE" });
+      }
+      map.closePopup();
+      await loadPotholes();
+      setStatus("Pothole removed from the map.", "ok");
+    }
+
+    async function uploadPhoto(file, lat = null, lon = null, preferGiven = false) {
+      const form = new FormData();
+      form.append("photo", file);
+      if (lat !== null && lon !== null) {
+        form.append("lat", lat);
+        form.append("lon", lon);
+        if (preferGiven) form.append("prefer_given_location", "1");
+      }
+      const res = await fetch("/api/upload", { method: "POST", body: form });
+      const type = res.headers.get("content-type") || "";
+      if (!type.includes("application/json")) {
+        return { ok: false, error: "Server did not answer. Open this page at http://127.0.0.1:5000." };
+      }
+      return res.json();
+    }
+
+    function setUploadWaiting(on) {
+      document.getElementById("uploadBtn").classList.toggle("waiting", on);
+      document.getElementById("uploadLabel").textContent = on
+        ? `Click map for ${pendingPhotos.length} photo${pendingPhotos.length > 1 ? "s" : ""}…`
+        : "Add road photo";
+    }
+
+    async function handlePhotos(files) {
+      let added = 0, noGps = [];
+      for (const [i, file] of files.entries()) {
+        setStatus(`Checking photo ${i + 1} of ${files.length} for potholes…`, "busy");
+        try {
+          const r = await uploadPhoto(file);
+          if (r.ok) {
+            added += r.saved;
+            if (r.already_uploaded) setStatus(`"${file.name}" was already added.`, "info");
+          } else if (r.needs_location) {
+            noGps.push(file);
+          } else {
+            setStatus(`"${file.name}": ${r.error}`, "error");
+          }
+        } catch (err) {
+          setStatus(`Upload error: ${err.message}`, "error");
+        }
+      }
+      await loadPotholes();
+
+      if (noGps.length) {
+        pendingPhotos = noGps;
+        pickMode = false; updatePickButton();
+        setUploadWaiting(true);
+        setStatus(`${noGps.length} photo(s) have no GPS. Click the map where ${noGps.length > 1 ? "they were" : "it was"} taken.`, "busy");
+      } else {
+        setStatus(`Photo check done: ${added} new hazard${added === 1 ? "" : "s"} added to the map.`, added ? "ok" : "info");
+      }
+    }
+
+    async function placePendingPhotos(lat, lon) {
+      const files = pendingPhotos;
+      pendingPhotos = [];
+      setUploadWaiting(false);
+      let added = 0;
+      for (const file of files) {
+        setStatus(`Saving "${file.name}" at the clicked spot…`, "busy");
+        const r = await uploadPhoto(file, lat, lon);
+        if (r.ok) added += r.saved;
+        else setStatus(`"${file.name}": ${r.error}`, "error");
+      }
+      await loadPotholes();
+      setStatus(`${added} hazard${added === 1 ? "" : "s"} added at (${lat}, ${lon}).`, added ? "ok" : "info");
+    }
+
+    document.getElementById("photoInput").addEventListener("change", (e) => {
+      const files = [...e.target.files];
+      e.target.value = "";   // so the same photo can be chosen again later
+      if (files.length) handlePhotos(files);
+    });
+
+    // reload the dots when the confidence slider is released
+    confEl.addEventListener("change", loadPotholes);
+    loadPotholes();
+
+    // ---------- live location: "Report pothole here" + "use my location" ----------
+    let hereMarker = null;
+    let reportLocation = null;     // Promise for the location while the camera is open
+
+    function getMyLocation() {
+      return new Promise((resolve, reject) => {
+        if (!window.isSecureContext) {
+          reject(new Error("Location needs a secure page. On a phone, open the https:// address (run: python app.py --phone)."));
+          return;
+        }
+        if (!navigator.geolocation) { reject(new Error("This browser can't share location.")); return; }
+        navigator.geolocation.getCurrentPosition(
+          pos => resolve({
+            lat: Number(pos.coords.latitude.toFixed(6)),
+            lon: Number(pos.coords.longitude.toFixed(6)),
+            accuracy: Math.round(pos.coords.accuracy)
+          }),
+          err => reject(new Error(err.code === 1
+            ? "Location permission was denied. Allow location for this site in the browser settings."
+            : "Couldn't get your location. Go outdoors, turn on GPS and try again.")),
+          { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 }
+        );
+      });
+    }
+
+    function showHere(loc) {
+      if (hereMarker) map.removeLayer(hereMarker);
+      hereMarker = L.circle([loc.lat, loc.lon], {
+        radius: Math.max(loc.accuracy, 8), color: "#3b82f6", weight: 2, fillColor: "#3b82f6", fillOpacity: 0.15
+      }).addTo(map).bindTooltip(`You are here (±${loc.accuracy} m)`);
+    }
+
+    async function useMyLocation() {
+      setStatus("Finding your location…", "busy");
+      try {
+        const loc = await getMyLocation();
+        document.getElementById("start_lat").value = loc.lat;
+        document.getElementById("start_lon").value = loc.lon;
+        document.getElementById("start_query").value = searched.start = "My location";
+        showHere(loc);
+        drawPoints();
+        map.setView([loc.lat, loc.lon], 16);
+        setStatus(`Start set to your location (±${loc.accuracy} m).`, "ok");
+      } catch (err) {
+        setStatus(err.message, "error");
+      }
+    }
+
+    function reportPotholeHere() {
+      // Ask for the location and open the camera at the same time (the browser only allows
+      // opening the camera directly from the tap, so we can't wait for GPS first).
+      reportLocation = getMyLocation();
+      reportLocation.catch(() => {});   // handled after the photo is taken
+      setStatus("Take a photo of the pothole. Allow location if the browser asks.", "busy");
+      document.getElementById("cameraInput").click();
+    }
+
+    document.getElementById("cameraInput").addEventListener("change", async (e) => {
+      const file = e.target.files[0];
+      e.target.value = "";
+      if (!file) return;
+
+      let loc = null;
+      try {
+        setStatus("Getting your GPS position…", "busy");
+        loc = await reportLocation;
+      } catch (err) {
+        setStatus(err.message + " Using the photo's own location or a map click instead.", "error");
+      }
+
+      if (!loc) { handlePhotos([file]); return; }   // fall back to photo GPS / click on map
+      if (loc.accuracy > 100) {
+        setStatus(`Your location is rough (±${loc.accuracy} m). Saving anyway; check the dot on the map.`, "busy");
+      }
+
+      showHere(loc);
+      setStatus("Checking the photo for potholes…", "busy");
+      try {
+        const r = await uploadPhoto(file, loc.lat, loc.lon, true);
+        if (!r.ok) { setStatus(r.error || "Upload failed", "error"); return; }
+        await loadPotholes();
+        map.setView([loc.lat, loc.lon], 17);
+        if (r.already_uploaded) { setStatus("This photo was already reported.", "info"); return; }
+        setStatus(r.found
+          ? `Reported! ${r.saved} hazard${r.saved === 1 ? "" : "s"} saved at your location (±${loc.accuracy} m).`
+          : "No pothole detected in this photo. Try again closer, with the pothole filling more of the picture.",
+          r.found ? "ok" : "info");
+      } catch (err) {
+        setStatus("Upload error: " + err.message, "error");
+      }
+    });
+
+    // ---------- live avatar + pothole-ahead alerts ----------
+    const ALERT_DISTANCE_M = 50;
+    let lastFix = null;   // latest GPS position from live tracking
+
+    function alertDistance() {
+      // warn about ~8 seconds ahead at the current speed (never less than 50 m)
+      const speed = lastFix && lastFix.speed ? lastFix.speed : 0;   // metres per second
+      return Math.max(ALERT_DISTANCE_M, Math.round(speed * 8));
+    }
+    let liveWatch = null, liveMarker = null, liveAccuracy = null, followMe = true;
+    let lastLive = null, lastHeading = null;
+    const alerted = new Map();   // pothole spot -> time we last warned about it
+
+    function modeIconSvg() {
+      const svg = document.querySelector('[data-target="travel_mode"] button.on svg');
+      return svg ? svg.outerHTML : "";
+    }
+
+    function avatarIcon(heading, warn) {
+      const arrow = heading === null ? "" :
+        `<div class="avatar-arrow" style="transform: rotate(${heading}deg)"></div>`;
+      return L.divIcon({
+        className: "",
+        html: `<div class="avatar-wrap"><div class="avatar-pulse"></div>${arrow}<div class="avatar${warn ? " warn" : ""}">${modeIconSvg()}</div></div>`,
+        iconSize: [44, 44],
+        iconAnchor: [22, 22]
+      });
+    }
+
+    function metersBetween(a, b) {
+      const R = 6371000, toRad = d => d * Math.PI / 180;
+      const dLat = toRad(b.lat - a.lat), dLon = toRad(b.lon - a.lon);
+      const h = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * Math.sin(dLon / 2) ** 2;
+      return 2 * R * Math.asin(Math.sqrt(h));
+    }
+
+    function bearing(a, b) {
+      const toRad = d => d * Math.PI / 180, toDeg = r => r * 180 / Math.PI;
+      const y = Math.sin(toRad(b.lon - a.lon)) * Math.cos(toRad(b.lat));
+      const x = Math.cos(toRad(a.lat)) * Math.sin(toRad(b.lat)) -
+                Math.sin(toRad(a.lat)) * Math.cos(toRad(b.lat)) * Math.cos(toRad(b.lon - a.lon));
+      return (toDeg(Math.atan2(y, x)) + 360) % 360;
+    }
+
+    let toastTimer = null;
+    function showAlert(text) {
+      const t = document.getElementById("alertToast");
+      t.textContent = text;
+      t.classList.add("show");
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => t.classList.remove("show"), 5000);
+      if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
+      if (dash.running) dashWarn(text, "Saved pothole on this road");
+    }
+
+    function checkPotholesNear(here) {
+      let nearest = null;
+      const range = alertDistance();
+      for (const p of savedPotholes) {
+        const d = metersBetween(here, p);
+        if (d <= range && (!nearest || d < nearest.d)) nearest = { p, d };
+      }
+      if (!nearest) return false;
+      const key = `${nearest.p.lat},${nearest.p.lon}`;
+      const last = alerted.get(key) || 0;
+      if (Date.now() - last > 60000) {           // warn about each spot at most once a minute
+        alerted.set(key, Date.now());
+        showAlert(`⚠ Pothole ahead: ${Math.round(nearest.d)} m`);
+        setStatus(`Careful: pothole about ${Math.round(nearest.d)} m away.`, "error");
+      }
+      return true;
+    }
+
+    function onLivePosition(pos) {
+      const here = {
+        lat: pos.coords.latitude,
+        lon: pos.coords.longitude,
+        accuracy: Math.round(pos.coords.accuracy)
+      };
+
+      // direction: from the phone if it reports it, otherwise from our last two positions
+      let heading = (pos.coords.heading !== null && !isNaN(pos.coords.heading)) ? pos.coords.heading : null;
+      if (heading === null && lastLive && metersBetween(lastLive, here) > 5) heading = bearing(lastLive, here);
+      if (heading !== null) lastHeading = heading;
+      if (!lastLive || metersBetween(lastLive, here) > 5) lastLive = here;
+
+      lastFix = { ...here, speed: pos.coords.speed, time: Date.now() };
+      updateDashGps();
+      const near = checkPotholesNear(here);
+      const icon = avatarIcon(lastHeading, near);
+
+      if (!liveMarker) {
+        liveAccuracy = L.circle([here.lat, here.lon], {
+          radius: here.accuracy, color: "#3b82f6", weight: 1, fillColor: "#3b82f6", fillOpacity: 0.1, interactive: false
+        }).addTo(map);
+        liveMarker = L.marker([here.lat, here.lon], { icon, zIndexOffset: 1000 }).addTo(map)
+          .bindTooltip("You");
+        map.setView([here.lat, here.lon], Math.max(map.getZoom(), 16));
+      } else {
+        liveMarker.setLatLng([here.lat, here.lon]).setIcon(icon);
+        liveAccuracy.setLatLng([here.lat, here.lon]).setRadius(here.accuracy);
+        if (followMe) map.panTo([here.lat, here.lon], { animate: true });
+      }
+      if (!near && !navActive) setStatus(`Live: tracking you (±${here.accuracy} m)`, "ok");
+      if (navActive) updateNav(here);
+    }
+
+    function toggleLive() {
+      const btn = document.getElementById("liveBtn");
+      if (liveWatch !== null) {
+        navigator.geolocation.clearWatch(liveWatch);
+        liveWatch = null;
+        if (liveMarker) { map.removeLayer(liveMarker); map.removeLayer(liveAccuracy); }
+        liveMarker = liveAccuracy = lastLive = lastHeading = null;
+        btn.classList.remove("on");
+        document.getElementById("liveLabel").textContent = "Live: OFF";
+        setStatus("Live tracking stopped.", "info");
+        return;
+      }
+      if (!window.isSecureContext || !navigator.geolocation) {
+        setStatus("Live tracking needs the https:// address (run: python app.py --phone).", "error");
+        return;
+      }
+      followMe = true;
+      btn.classList.add("on");
+      document.getElementById("liveLabel").textContent = "Live: ON";
+      setStatus("Finding you…", "busy");
+      liveWatch = navigator.geolocation.watchPosition(
+        onLivePosition,
+        err => setStatus(err.code === 1
+          ? "Location permission denied. Allow location for this site in the browser settings."
+          : "Waiting for GPS… go outdoors for a better signal.", "error"),
+        { enableHighAccuracy: true, maximumAge: 2000, timeout: 20000 }
+      );
+    }
+
+    // stop following when the user drags the map; tap Live twice to re-centre
+    map.on("dragstart", () => {
+      followMe = false;
+      if (navActive) document.getElementById("recentreBtn").classList.add("show");
+    });
+
+    // avatar changes with the travel mode (walk / drive / bike / train)
+    document.querySelectorAll('[data-target="travel_mode"] button').forEach(b =>
+      b.addEventListener("click", () => {
+        if (liveMarker) liveMarker.setIcon(avatarIcon(lastHeading, false));
+      }));
+
+    // ---------- dashcam mode ----------
+    const dash = { running: false, stream: null, timer: null, night: "auto", checked: 0, found: 0, saved: 0,
+                   wakeLock: null, audio: null, alertTimer: null };
+
+    function updateDashGps() {
+      const el = document.getElementById("dashGps");
+      if (!el || !lastFix) return;
+      const kmh = lastFix.speed ? Math.round(lastFix.speed * 3.6) : 0;
+      el.textContent = `GPS ±${lastFix.accuracy} m · ${kmh} km/h`;
+    }
+
+    function beep() {
+      try {
+        const ctx = dash.audio;
+        if (!ctx) return;
+        [0, 0.22].forEach(start => {
+          const o = ctx.createOscillator(), g = ctx.createGain();
+          o.frequency.value = 880; o.type = "square";
+          g.gain.setValueAtTime(0.25, ctx.currentTime + start);
+          g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + start + 0.18);
+          o.connect(g).connect(ctx.destination);
+          o.start(ctx.currentTime + start); o.stop(ctx.currentTime + start + 0.2);
+        });
+      } catch (e) { /* sound is optional */ }
+    }
+
+    function dashWarn(title, detail) {
+      const el = document.getElementById("dashAlert");
+      el.innerHTML = `${title}<small>${detail}</small>`;
+      el.classList.add("show");
+      clearTimeout(dash.alertTimer);
+      dash.alertTimer = setTimeout(() => el.classList.remove("show"), 2500);
+      beep();
+      if (navigator.vibrate) navigator.vibrate([250, 100, 250]);
+    }
+
+    function pointAhead(fix, metres) {
+      // the camera sees the road ahead, so place the pothole a little in front of the car
+      if (!fix || lastHeading === null) return fix;
+      const h = lastHeading * Math.PI / 180;
+      return {
+        lat: fix.lat + (metres * Math.cos(h)) / 111320,
+        lon: fix.lon + (metres * Math.sin(h)) / (111320 * Math.cos(fix.lat * Math.PI / 180))
+      };
+    }
+
+    // Software "night vision": stretch the darkest-to-brightest range and lift the shadows.
+    function enhanceNight(img) {
+      const d = img.data, hist = new Uint32Array(256);
+      for (let i = 0; i < d.length; i += 4) hist[(d[i] * 77 + d[i + 1] * 150 + d[i + 2] * 29) >> 8]++;
+      const total = d.length / 4;
+      let lo = 0, hi = 255, acc = 0;
+      while (lo < 254 && (acc += hist[lo]) < total * 0.02) lo++;
+      acc = 0;
+      while (hi > lo + 1 && (acc += hist[hi]) < total * 0.01) hi--;
+      const lut = new Uint8ClampedArray(256), gamma = 0.6;
+      for (let v = 0; v < 256; v++) {
+        const t = Math.min(1, Math.max(0, (v - lo) / (hi - lo)));
+        lut[v] = Math.round(Math.pow(t, gamma) * 255);
+      }
+      for (let i = 0; i < d.length; i += 4) { d[i] = lut[d[i]]; d[i + 1] = lut[d[i + 1]]; d[i + 2] = lut[d[i + 2]]; }
+    }
+
+    function averageBrightness(img) {
+      const d = img.data; let sum = 0, n = 0;
+      for (let i = 0; i < d.length; i += 64) { sum += (d[i] * 77 + d[i + 1] * 150 + d[i + 2] * 29) >> 8; n++; }
+      return sum / n;
+    }
+
+    function drawBoxes(dets, frameW, frameH) {
+      const video = document.getElementById("dashVideo");
+      const c = document.getElementById("dashBoxes");
+      c.width = c.clientWidth; c.height = c.clientHeight;
+      const ctx = c.getContext("2d");
+      ctx.clearRect(0, 0, c.width, c.height);
+      if (!dets.length) return;
+      // the video is shown with object-fit: contain -> work out where the picture sits
+      const scale = Math.min(c.width / frameW, c.height / frameH);
+      const ox = (c.width - frameW * scale) / 2, oy = (c.height - frameH * scale) / 2;
+      ctx.lineWidth = 4; ctx.font = "bold 15px system-ui";
+      for (const p of dets) {
+        const w = p.width * scale, h = p.height * scale;
+        const x = ox + (p.x - p.width / 2) * scale, y = oy + (p.y - p.height / 2) * scale;
+        ctx.strokeStyle = p.category === "obstacle" ? "#facc15" : "#ef4444";
+        ctx.strokeRect(x, y, w, h);
+        const label = `${p.class || p.category} ${Math.round(p.confidence * 100)}%`;
+        ctx.fillStyle = ctx.strokeStyle;
+        ctx.fillRect(x, y - 22, ctx.measureText(label).width + 10, 22);
+        ctx.fillStyle = "#000"; ctx.fillText(label, x + 5, y - 6);
+      }
+    }
+
+    async function checkDashFrame() {
+      const video = document.getElementById("dashVideo");
+      if (!video.videoWidth) return;
+      const W = 640, H = Math.round(640 * video.videoHeight / video.videoWidth);
+      const grab = document.getElementById("dashGrab");
+      grab.width = W; grab.height = H;
+      const g = grab.getContext("2d", { willReadFrequently: true });
+      g.drawImage(video, 0, 0, W, H);
+
+      const img = g.getImageData(0, 0, W, H);
+      const dark = averageBrightness(img) < 70;
+      const nightOn = dash.night === "on" || (dash.night === "auto" && dark);
+      video.classList.toggle("night", nightOn);
+      document.getElementById("dashNight").style.display = nightOn ? "" : "none";
+      if (nightOn) { enhanceNight(img); g.putImageData(img, 0, 0); }
+
+      const blob = await new Promise(r => grab.toBlob(r, "image/jpeg", 0.82));
+      const form = new FormData();
+      form.append("frame", blob, "frame.jpg");
+      form.append("conf", document.getElementById("conf").value || "0.4");
+      const fresh = lastFix && Date.now() - lastFix.time < 10000 && lastFix.accuracy <= 60;
+      if (fresh) {
+        const spot = pointAhead(lastFix, 12);
+        form.append("lat", spot.lat.toFixed(6));
+        form.append("lon", spot.lon.toFixed(6));
+      }
+
+      const res = await fetch("/api/frame", { method: "POST", body: form });
+      const r = await res.json();
+      dash.checked++;
+      if (!r.ok) { document.getElementById("dashState").textContent = r.error; return; }
+
+      drawBoxes(r.detections, W, H);
+      const potholes = r.detections.filter(p => p.category !== "obstacle");
+      if (r.detections.length) {
+        dash.found += r.detections.length;
+        dash.saved += r.saved;
+        dashWarn(potholes.length ? "⚠ POTHOLE AHEAD" : "⚠ OBSTACLE AHEAD",
+                 r.saved ? "Marked on the map" : (r.already_known ? "Already on the map" : (fresh ? "" : "No GPS fix: not marked")));
+      }
+      document.getElementById("dashStats").textContent = `${dash.checked} checked · ${dash.found} found · ${dash.saved} saved`;
+      document.getElementById("dashState").textContent = "Watching the road";
+    }
+
+    async function dashLoop() {
+      if (!dash.running) return;
+      const started = Date.now();
+      try { await checkDashFrame(); }
+      catch (err) { document.getElementById("dashState").textContent = "Connection problem: retrying…"; }
+      const every = parseInt(document.getElementById("dashEvery").value, 10);
+      dash.timer = setTimeout(dashLoop, Math.max(200, every - (Date.now() - started)));
+    }
+
+    async function openDashcam() {
+      if (!window.isSecureContext || !navigator.mediaDevices) {
+        setStatus("Dashcam needs the https:// address (run: python app.py --phone).", "error");
+        return;
+      }
+      try {
+        dash.stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } },
+          audio: false
+        });
+      } catch (err) {
+        setStatus("Camera not available: allow camera access for this site. (" + err.message + ")", "error");
+        return;
+      }
+      const video = document.getElementById("dashVideo");
+      video.srcObject = dash.stream;
+      await video.play().catch(() => {});
+
+      try { dash.audio = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {}
+      try { dash.wakeLock = await navigator.wakeLock?.request("screen"); } catch (e) {}   // keep the screen on
+
+      document.getElementById("dashcam").classList.add("open");
+      dash.running = true;
+      dash.checked = dash.found = dash.saved = 0;
+      if (liveWatch === null) toggleLive();   // GPS for marking + warnings about saved potholes
+      dashLoop();
+    }
+
+    function closeDashcam() {
+      dash.running = false;
+      clearTimeout(dash.timer);
+      if (dash.stream) dash.stream.getTracks().forEach(t => t.stop());
+      dash.stream = null;
+      try { dash.wakeLock?.release(); } catch (e) {}
+      document.getElementById("dashcam").classList.remove("open");
+      drawBoxes([], 1, 1);
+      loadPotholes();
+      setStatus(`Dashcam stopped: ${dash.checked} pictures checked, ${dash.saved} new pothole(s) marked.`, "ok");
+    }
+
+    document.querySelectorAll("#dashNightSeg button").forEach(b => b.addEventListener("click", () => {
+      document.querySelectorAll("#dashNightSeg button").forEach(x => x.classList.remove("on"));
+      b.classList.add("on");
+      dash.night = b.dataset.night;
+    }));
+
+    // ---------- navigation mode ----------
+    const NAV_ZOOM = 18;
+    const OFF_ROUTE_M = 40;       // further than this from the route = off route
+    const ARRIVE_M = 25;
+    let navActive = false;
+    let nav = null;               // the route being followed, prepared for fast lookups
+    let navDoneLine = null;       // grey line over the part already travelled
+    let offRouteCount = 0, lastReroute = 0, rerouting = false;
+
+    function projectOnRoute(p) {
+      // nearest point on the route polyline, and how far along the route it is (metres)
+      const kx = 111320 * Math.cos(p.lat * Math.PI / 180), ky = 110540;
+      let best = { d: Infinity, i: 0, t: 0, along: 0 };
+      for (let i = 0; i < nav.pts.length - 1; i++) {
+        const a = nav.pts[i], b = nav.pts[i + 1];
+        const ax = (a.lon - p.lon) * kx, ay = (a.lat - p.lat) * ky;
+        const dx = (b.lon - a.lon) * kx, dy = (b.lat - a.lat) * ky;
+        const len2 = dx * dx + dy * dy;
+        const t = len2 > 0 ? Math.min(1, Math.max(0, -(ax * dx + ay * dy) / len2)) : 0;
+        const d = Math.hypot(ax + t * dx, ay + t * dy);
+        if (d < best.d) best = { d, i, t, along: nav.cum[i] + t * (nav.cum[i + 1] - nav.cum[i]) };
+      }
+      return best;
+    }
+
+    function prepareNav(r) {
+      const pts = (r.safe_coords || []).map(c => ({ lat: Number(c[0]), lon: Number(c[1]) }));
+      if (pts.length < 2) return false;
+      const cum = [0];
+      for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + metersBetween(pts[i - 1], pts[i]));
+      nav = {
+        pts, cum, total: cum[cum.length - 1],
+        speed: r.assumed_speed_kmh || 5,
+        extraMin: r.rail ? (r.rail.wait_minutes || 0) : 0,
+        dest: { lat: parseFloat(document.getElementById("end_lat").value), lon: parseFloat(document.getElementById("end_lon").value) },
+        potholes: []
+      };
+      nav.potholes = (r.hazard_points || []).filter(h => h.on_safe).map(h => ({ ...h, along: projectOnRoute(h).along }));
+      return true;
+    }
+
+    function fmtDist(m) { return m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.max(0, Math.round(m / 10) * 10)} m`; }
+
+    function updateNav(here) {
+      if (!nav) return;
+      const proj = projectOnRoute(here);
+      const toDest = metersBetween(here, nav.dest);
+      const remaining = Math.max(0, nav.total - proj.along);
+
+      // arrived?
+      if (toDest <= ARRIVE_M || remaining <= ARRIVE_M) {
+        document.getElementById("navPanel").classList.add("arrived");
+        document.getElementById("navRemain").textContent = "You have arrived";
+        document.getElementById("navTime").textContent = "";
+        document.getElementById("navEta").textContent = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+        document.getElementById("navPothole").textContent = "";
+        if (!nav.arrived && navigator.vibrate) navigator.vibrate([300, 150, 300]);
+        nav.arrived = true;
+        return;
+      }
+
+      // grey out the part already travelled
+      const done = nav.pts.slice(0, proj.i + 1).map(p => [p.lat, p.lon]);
+      const a = nav.pts[proj.i], b = nav.pts[proj.i + 1];
+      done.push([a.lat + (b.lat - a.lat) * proj.t, a.lon + (b.lon - a.lon) * proj.t]);
+      if (!navDoneLine) navDoneLine = L.polyline(done, { color: "#94a3b8", weight: 7, opacity: 0.95 }).addTo(map);
+      else navDoneLine.setLatLngs(done);
+
+      // distance, time, arrival
+      const minutes = remaining / 1000 / nav.speed * 60 + (proj.along < 50 ? nav.extraMin : 0);
+      document.getElementById("navRemain").textContent = fmtDist(remaining);
+      document.getElementById("navTime").textContent = `${Math.max(1, Math.round(minutes))} min`;
+      document.getElementById("navEta").textContent =
+        "Arrive " + new Date(Date.now() + minutes * 60000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+
+      // next pothole still ahead on the route
+      const ahead = nav.potholes.filter(h => h.along > proj.along).sort((x, y) => x.along - y.along)[0];
+      const ph = document.getElementById("navPothole");
+      if (ahead) { ph.textContent = `⚠ Pothole in ${fmtDist(ahead.along - proj.along)}`; ph.className = "warn"; }
+      else { ph.textContent = "No potholes ahead"; ph.className = ""; }
+
+      if (followMe) map.setView([here.lat, here.lon], Math.max(map.getZoom(), NAV_ZOOM - 1), { animate: true });
+
+      // off the route for a few updates in a row -> plan again from here
+      offRouteCount = proj.d > Math.max(OFF_ROUTE_M, here.accuracy) ? offRouteCount + 1 : 0;
+      if (offRouteCount >= 3 && !rerouting && Date.now() - lastReroute > 20000) reroute(here);
+    }
+
+    async function reroute(here) {
+      rerouting = true;
+      lastReroute = Date.now();
+      offRouteCount = 0;
+      showAlert("Off route: finding a new way…");
+      document.getElementById("start_lat").value = here.lat.toFixed(6);
+      document.getElementById("start_lon").value = here.lon.toFixed(6);
+      document.getElementById("start_query").value = searched.start = "My location";
+      const ok = await runRoute({ fit: false });
+      if (ok && prepareNav(lastRoute)) {
+        if (navDoneLine) { map.removeLayer(navDoneLine); navDoneLine = null; }
+        map.setView([here.lat, here.lon], NAV_ZOOM);
+      }
+      rerouting = false;
+    }
+
+    async function startNavigation() {
+      const destText = document.getElementById("end_query").value.trim();
+      if (!destText) {
+        setStatus("Type where you want to go in the Destination box first.", "error");
+        document.getElementById("end_query").focus();
+        return;
+      }
+      setStatus("Finding where you are…", "busy");
+      let loc;
+      try {
+        loc = await getMyLocation();
+      } catch (err) {
+        setStatus(err.message, "error");
+        return;
+      }
+      document.getElementById("start_lat").value = loc.lat;
+      document.getElementById("start_lon").value = loc.lon;
+      document.getElementById("start_query").value = searched.start = "My location";
+      drawPoints();
+
+      const ok = await runRoute({ fit: false });
+      if (!ok || !prepareNav(lastRoute)) return;
+
+      navActive = true;
+      followMe = true;
+      offRouteCount = 0;
+      document.getElementById("navDest").textContent = destText;
+      document.getElementById("navPanel").classList.remove("arrived");
+      document.getElementById("recentreBtn").classList.remove("show");
+      document.body.classList.add("nav");
+      map.invalidateSize();
+      map.setView([loc.lat, loc.lon], NAV_ZOOM);
+      if (liveWatch === null) toggleLive();
+      try { navWakeLock = await navigator.wakeLock?.request("screen"); } catch (e) {}
+      updateNav(loc);
+    }
+
+    function recentre() {
+      followMe = true;
+      document.getElementById("recentreBtn").classList.remove("show");
+      if (liveMarker) map.setView(liveMarker.getLatLng(), NAV_ZOOM);
+    }
+
+    let navWakeLock = null;
+    function exitNav() {
+      navActive = false;
+      try { navWakeLock?.release(); } catch (e) {}
+      nav = null;
+      if (navDoneLine) { map.removeLayer(navDoneLine); navDoneLine = null; }
+      document.body.classList.remove("nav");
+      document.getElementById("recentreBtn").classList.remove("show");
+      map.invalidateSize();
+      setStatus("Navigation ended.", "info");
+    }
+
+    // ---------- pick on map ----------
+    function updatePickButton() {
+      const btn = document.getElementById("pickBtn");
+      const label = document.getElementById("pickLabel");
+      btn.classList.toggle("active", pickMode);
+      btn.classList.toggle("dest-mode", pickMode && !nextClickIsStart);
+      label.textContent = !pickMode ? "Pick on map" : (nextClickIsStart ? "Click start…" : "Click destination…");
+    }
+
+    function togglePickMode() {
+      pickMode = !pickMode;
+      nextClickIsStart = true;
+      updatePickButton();
+      setStatus(pickMode ? "Click the map to set the START point." : "Map picking turned off.", "info");
+    }
+
+    map.on("click", (e) => {
+      const lat = Number(e.latlng.lat.toFixed(6));
+      const lon = Number(e.latlng.lng.toFixed(6));
+      if (pendingPhotos.length) { placePendingPhotos(lat, lon); return; }
+      if (!pickMode) return;
+
+      if (nextClickIsStart) {
+        document.getElementById("start_lat").value = lat;
+        document.getElementById("start_lon").value = lon;
+        document.getElementById("start_query").value = searched.start = "Picked on map";
+        nextClickIsStart = false;
+        setStatus(`Start set (${lat}, ${lon}). Now click the DESTINATION.`, "info");
+      } else {
+        document.getElementById("end_lat").value = lat;
+        document.getElementById("end_lon").value = lon;
+        document.getElementById("end_query").value = searched.end = "Picked on map";
+        nextClickIsStart = true;
+        pickMode = false;
+        setStatus(`Destination set (${lat}, ${lon}). Press Plan Route.`, "ok");
+      }
+      updatePickButton();
+      drawPoints();
+    });
+
+    // ---------- place search (limited to the area router.py covers) ----------
+    // The text each box was last turned into coordinates with. If the text differs
+    // when Plan Route is pressed, we search it first so the route uses the typed place.
+    const searched = { start: "", end: "" };
+    async function searchPlace(which, moveMap = true) {
+      const inputId = which === "start" ? "start_query" : "end_query";
+      const query = document.getElementById(inputId).value.trim();
+      if (!query) return false;
+
+      setStatus(`Searching "${query}"…`, "busy");
+
+      try {
+        const params = new URLSearchParams({
+          format: "json",
+          limit: "1",
+          q: query,
+          viewbox: "88.30,22.78,88.56,22.50",   // left, top, right, bottom = REGION_BBOX in router.py
+          bounded: "1",
+          countrycodes: "in"
+        });
+        const res = await fetch(`https://nominatim.openstreetmap.org/search?${params}`);
+        const places = await res.json();
+        if (!places.length) {
+          setStatus(`"${query}" not found in the map area. Try another spelling (e.g. "Salt Lake") or pick on the map.`, "error");
+          return false;
+        }
+        const lat = Number(parseFloat(places[0].lat).toFixed(6));
+        const lon = Number(parseFloat(places[0].lon).toFixed(6));
+
+        if (which === "start") {
+          document.getElementById("start_lat").value = lat;
+          document.getElementById("start_lon").value = lon;
+        } else {
+          document.getElementById("end_lat").value = lat;
+          document.getElementById("end_lon").value = lon;
+        }
+        searched[which] = query;
+        drawPoints();
+        if (moveMap) map.setView([lat, lon], 14);
+        setStatus(`${which === "start" ? "Start" : "Destination"}: ${places[0].display_name.split(",")[0]}`, "ok");
+        return true;
+      } catch (err) {
+        setStatus("Place search error: " + err.message, "error");
+        return false;
+      }
+    }
+
+    function toLatLngs(points) {
+      if (!Array.isArray(points)) return [];
+      return points
+        .map(pt => {
+          if (Array.isArray(pt) && pt.length >= 2) return [Number(pt[0]), Number(pt[1])];
+          if (pt && typeof pt.lat === "number" && typeof pt.lon === "number") return [pt.lat, pt.lon];
+          return null;
+        })
+        .filter(Boolean);
+    }
+
+    function showResult(r, haz) {
+      const card = document.getElementById("resultCard");
+      const sev = String(haz.severity ?? "none").toLowerCase();
+      const badge = document.getElementById("sevBadge");
+      badge.className = "sev " + sev;
+      if (!haz.spots_on_shortest) badge.textContent = "no potholes on route";
+      else if (!haz.spots_on_safe) badge.textContent = "all potholes avoided";
+      else badge.textContent = `${haz.spots_on_safe} pothole spot${haz.spots_on_safe > 1 ? "s" : ""} left · ${sev}`;
+
+      const isTrain = r.travel_mode === "train" && r.rail;
+      document.getElementById("kSafe").textContent = isTrain ? "By train" : "Safe route";
+      document.getElementById("kBase").textContent = isTrain ? "Walking" : "Shortest";
+      document.getElementById("kPen").textContent = isTrain ? "Wait (approx.)" : "Potholes avoided";
+      if (isTrain) {
+        badge.className = "sev clear";
+        badge.textContent = "rail · no potholes";
+      }
+
+      document.getElementById("rSafe").innerHTML = `${r.safe_distance_km ?? "?"}<small>km</small>`;
+      document.getElementById("rTime").innerHTML = `${r.est_minutes ?? "?"}<small>min</small>`;
+      document.getElementById("rBase").innerHTML = isTrain
+        ? `${((r.rail.walk_to_rail_km || 0) + (r.rail.walk_from_rail_km || 0)).toFixed(2)}<small>km</small>`
+        : `${r.baseline_distance_km ?? "?"}<small>km</small>`;
+      document.getElementById("rPen").innerHTML = isTrain
+        ? `${r.rail.wait_minutes ?? "?"}<small>min</small>`
+        : `${haz.spots_avoided ?? 0}<small>of ${haz.spots_on_shortest ?? 0} spots</small>`;
+      card.classList.add("show");
+    }
+
+    // ---------- plan route ----------
+    let lastRoute = null;   // the most recent route result (used by navigation)
+
+    async function runRoute(opts = {}) {
+      const planBtn = document.getElementById("planBtn");
+      const fit = opts.fit !== false;   // navigation controls the view itself
+
+      for (const which of ["start", "end"]) {
+        const text = document.getElementById(which === "start" ? "start_query" : "end_query").value.trim();
+        if (text && text !== searched[which]) {
+          const ok = await searchPlace(which, fit);
+          if (!ok) return false;   // the status already says which place wasn't found
+        }
+      }
+
+      const startLat = parseFloat(document.getElementById("start_lat").value);
+      const startLon = parseFloat(document.getElementById("start_lon").value);
+      const endLat = parseFloat(document.getElementById("end_lat").value);
+      const endLon = parseFloat(document.getElementById("end_lon").value);
+
+      if (fit) map.fitBounds([[startLat, startLon], [endLat, endLon]], { padding: [40, 40] });
+
+      const payload = {
+        start_lat: startLat,
+        start_lon: startLon,
+        end_lat: endLat,
+        end_lon: endLon,
+        travel_mode: document.getElementById("travel_mode").value,
+        time_of_day: document.getElementById("time_of_day").value,
+        conf: parseFloat(document.getElementById("conf").value || "0.5")
+      };
+
+      planBtn.disabled = true;
+      planBtn.classList.add("loading");
+      setStatus("Planning the safest route…", "busy");
+      routeLayer.clearLayers();
+      const t0 = performance.now();
+
+      try {
+        const res = await fetch("/api/route", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+
+        const type = res.headers.get("content-type") || "";
+        if (!type.includes("application/json")) {
+          setStatus("Server did not answer. Open this page at http://127.0.0.1:5000 with app.py running.", "error");
+          return false;
+        }
+        const data = await res.json();
+
+        if (!data.ok) {
+          setStatus("Error: " + (data.error || "Request failed"), "error");
+          return false;
+        }
+
+        const r = data.result || {};
+        lastRoute = r;
+        const haz = r.hazard || {};
+        const baselineLatLngs = toLatLngs(r.baseline_coords);
+        const safeLatLngs = toLatLngs(r.safe_coords);
+        const bounds = [];
+
+        const isTrain = r.travel_mode === "train" && r.rail;
+        document.getElementById("legendRail").style.display = isTrain ? "" : "none";
+        document.getElementById("legendWalk").style.display = isTrain ? "" : "none";
+
+        if (isTrain) {
+          const rl = r.rail;
+          const walk = { color: "#94a3b8", weight: 4, dashArray: "2, 8", lineCap: "round" };
+          L.polyline([[startLat, startLon], [rl.board_lat, rl.board_lon]], walk)
+            .addTo(routeLayer).bindPopup(`Walk to the rail line: ${rl.walk_to_rail_km} km`);
+          L.polyline([[rl.alight_lat, rl.alight_lon], [endLat, endLon]], walk)
+            .addTo(routeLayer).bindPopup(`Walk from the rail line: ${rl.walk_from_rail_km} km`);
+          L.polyline(safeLatLngs, { color: "#3b0764", weight: 10, opacity: 0.35 }).addTo(routeLayer);
+          L.polyline(safeLatLngs, { color: "#a78bfa", weight: 5 })
+            .addTo(routeLayer).bindPopup(`Train: ${rl.rail_km} km on the rail line`);
+          [[rl.board_lat, rl.board_lon, "Board here"], [rl.alight_lat, rl.alight_lon, "Get off here"]].forEach(([la, lo, t]) =>
+            L.circleMarker([la, lo], { radius: 7, color: "#fff", weight: 2, fillColor: "#7c3aed", fillOpacity: 1 })
+              .addTo(routeLayer).bindTooltip(t));
+          safeLatLngs.forEach(p => bounds.push(p));
+          bounds.push([startLat, startLon], [endLat, endLon]);
+        }
+
+        if (!isTrain && baselineLatLngs.length > 0) {
+          L.polyline(baselineLatLngs, { color: "#f87171", weight: 4, opacity: 0.9, dashArray: "8, 8" })
+            .addTo(routeLayer).bindPopup("Shortest route");
+          baselineLatLngs.forEach(p => bounds.push(p));
+        }
+
+        if (!isTrain && safeLatLngs.length > 0) {
+          L.polyline(safeLatLngs, { color: "#14532d", weight: 9, opacity: 0.35 }).addTo(routeLayer);
+          L.polyline(safeLatLngs, { color: "#4ade80", weight: 5 })
+            .addTo(routeLayer).bindPopup("Hazard-aware safe route");
+          safeLatLngs.forEach(p => bounds.push(p));
+        }
+
+        const hz = r.hazard_zone;
+        if (haz.has_hazard && hz && typeof hz.lat === "number" && typeof hz.lon === "number") {
+          const radius = typeof hz.radius_m === "number" ? hz.radius_m : 150;
+          L.circle([hz.lat, hz.lon], {
+            radius, color: "#ef4444", weight: 2, fillColor: "#f97316", fillOpacity: 0.25
+          }).addTo(routeLayer).bindPopup(
+            `<b>Hazard zone</b><br>Potholes: ${haz.pothole_count ?? 0}<br>Severity: ${haz.severity ?? "unknown"}<br>Penalty: ${haz.penalty_factor ?? 1}×`
+          );
+          L.circleMarker([hz.lat, hz.lon], {
+            radius: 7, color: "#7f1d1d", weight: 2, fillColor: "#ef4444", fillOpacity: 1
+          }).addTo(routeLayer).bindPopup("Pothole hazard centre");
+          bounds.push([hz.lat, hz.lon]);
+        }
+
+        // saved pothole spots near the routes: red = still on the safe route, orange dashed = avoided
+        (r.hazard_points || []).forEach(hp => {
+          const stillOnRoute = hp.on_safe;
+          L.circle([hp.lat, hp.lon], {
+            radius: r.hazard_radius_m || 60,
+            color: stillOnRoute ? "#ef4444" : "#fb923c",
+            weight: 2,
+            dashArray: stillOnRoute ? null : "5, 6",
+            fillColor: stillOnRoute ? "#ef4444" : "#f97316",
+            fillOpacity: stillOnRoute ? 0.3 : 0.12
+          }).addTo(routeLayer).bindPopup(
+            `<b>${stillOnRoute ? "Pothole on your route" : "Pothole avoided"}</b><br>` +
+            `Potholes here: ${hp.potholes}${hp.obstacles ? ` · obstacles: ${hp.obstacles}` : ""}<br>` +
+            `Penalty: ${hp.penalty}×`
+          );
+        });
+
+        if (fit && bounds.length > 0) map.fitBounds(bounds, { padding: [40, 40] });
+
+        showResult(r, haz);
+        loadPotholes();
+        const secs = ((performance.now() - t0) / 1000).toFixed(1);
+        setStatus(isTrain
+          ? `Train route ready in ${secs}s · walk ${r.rail.walk_to_rail_km} km to the line, ${r.rail.walk_from_rail_km} km after`
+          : (haz.saved_spots === 0
+              ? `Route ready in ${secs}s · no potholes saved yet. Add road photos to make routes safer.`
+              : `Route ready in ${secs}s · shortest passes ${haz.spots_on_shortest} pothole spot(s), safe route ${haz.spots_on_safe} · detour ${r.detour_percent ?? 0}%`), "ok");
+        return true;
+      } catch (err) {
+        setStatus("Fetch error: " + err.message, "error");
+        return false;
+      } finally {
+        planBtn.disabled = false;
+        planBtn.classList.remove("loading");
+      }
+    }
+  </script>
+</body>
+</html>

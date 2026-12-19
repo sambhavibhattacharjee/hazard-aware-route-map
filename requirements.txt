@@ -1,0 +1,11 @@
+flask
+werkzeug
+osmnx
+networkx
+numpy
+shapely
+pillow
+python-dotenv
+inference-sdk
+cryptography
+matplotlib
